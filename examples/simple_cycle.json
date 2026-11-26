@@ -1,0 +1,10 @@
+{
+  "events": [
+    {"id": "A", "timestamp": 1900},
+    {"id": "B", "timestamp": 1920},
+    {"id": "C", "timestamp": 1950},
+    {"id": "D", "timestamp": 2000}
+  ],
+  "dependencies": [["A", "B"], ["B", "C"], ["C", "D"]],
+  "actions": [{"id": "trip-1", "from": "D", "to": "A", "disable_cost": 3}]
+}
