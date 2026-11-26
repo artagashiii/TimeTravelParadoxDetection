@@ -1,0 +1,99 @@
+"""Validate causal dependencies in a proposed timeline."""
+
+import argparse
+import json
+from pathlib import Path
+
+
+def find_cycle(graph):
+    """Return a cycle witness using iterative depth-first search."""
+    finished = set()
+    for root in graph:
+        if root in finished:
+            continue
+        stack = [(root, iter(graph[root]))]
+        active = {root: 0}
+        while stack:
+            event, neighbors = stack[-1]
+            neighbor = next(neighbors, None)
+            if neighbor is None:
+                finished.add(event)
+                del active[event]
+                stack.pop()
+            elif neighbor in active:
+                return [node for node, _ in stack[active[neighbor]:]] + [neighbor]
+            elif neighbor not in finished:
+                active[neighbor] = len(stack)
+                stack.append((neighbor, iter(graph[neighbor])))
+    return None
+
+
+def analyze(data):
+    """Check historical chronology and find the first action that closes a cycle."""
+    timestamps = {}
+    for event in data["events"]:
+        event_id = event["id"]
+        if not isinstance(event_id, str) or event_id in timestamps:
+            raise ValueError("Event IDs must be unique strings")
+        timestamps[event_id] = event["timestamp"]
+
+    graph = {event: [] for event in timestamps}
+    for source, destination in data["dependencies"]:
+        if source not in graph or destination not in graph:
+            raise ValueError(f"Unknown event in dependency {source!r} → {destination!r}")
+        graph[source].append(destination)
+
+    actions = data["actions"]
+    action_ids = set()
+    for action in actions:
+        action_id = action["id"]
+        if not isinstance(action_id, str) or action_id in action_ids:
+            raise ValueError("Action IDs must be unique strings")
+        action_ids.add(action_id)
+        if action["from"] not in graph or action["to"] not in graph:
+            raise ValueError(f"Unknown event in action {action_id!r}")
+
+    cycle = find_cycle(graph)
+    if cycle:
+        return {"consistent": False, "kind": "historical_cycle", "cycle": cycle}
+
+    for source, destinations in graph.items():
+        for destination in destinations:
+            if timestamps[source] > timestamps[destination]:
+                return {
+                    "consistent": False,
+                    "kind": "chronology",
+                    "dependency": [source, destination],
+                }
+
+    for action in actions:
+        source, destination = action["from"], action["to"]
+        graph[source].append(destination)
+        cycle = find_cycle(graph)
+        if cycle:
+            return {
+                "consistent": False,
+                "kind": "travel_cycle",
+                "action": action["id"],
+                "dependency": [source, destination],
+                "cycle": cycle,
+            }
+
+    return {"consistent": True}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path, help="Path to a timeline JSON file")
+    args = parser.parse_args()
+    try:
+        data = json.loads(args.input.read_text(encoding="utf-8"))
+        result = analyze(data)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        parser.error(str(error))
+    print(json.dumps(result, indent=2))
+    return 0 if result["consistent"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
