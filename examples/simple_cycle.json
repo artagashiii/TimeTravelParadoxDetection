@@ -6,5 +6,5 @@
     {"id": "D", "timestamp": 2000}
   ],
   "dependencies": [["A", "B"], ["B", "C"], ["C", "D"]],
-  "actions": [{"id": "trip-1", "from": "D", "to": "A", "disable_cost": 3}]
+  "actions": [{"id": "trip-1", "from": "D", "to": "A", "cost": 3}]
 }
