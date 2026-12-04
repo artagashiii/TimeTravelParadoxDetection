@@ -28,3 +28,16 @@ Iterative DFS detects cycles and returns witnesses. Worklist traversal propagate
 See [ANALYSIS.md](ANALYSIS.md) for correctness arguments, complexity bounds and assumptions. The benchmark script reports median wall-clock times and explored states; results depend on hardware. GitHub Actions runs regression tests on pushes and pull requests.
 
 The exact optimizer is exponential in the worst case. Directed cycles are forbidden by this project's chosen fictional consistency model.
+
+## Visual demonstration
+
+```sh
+python visualize.py examples/simple_cycle.json --output before.dot
+python visualize.py examples/simple_cycle.json --repair --output after.dot
+dot -Tsvg before.dot -o before.svg
+dot -Tsvg after.dot -o after.svg
+```
+
+Graphviz is optional and only needed to render DOT files. Red edges highlight a cycle, blue dashed edges represent retained travel actions, and gray dotted edges represent removed actions. The repaired diagram retains removed edges as annotations, not active dependencies. Non-cycle invalidations are reported by the validator but not highlighted in these diagrams.
+
+Benchmark measurements are uploaded as the benchmark-results artifact in GitHub Actions.
