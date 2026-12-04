@@ -27,6 +27,7 @@ def optimize(data, max_solutions=3):
     best = None
     solutions = []
     examined = 0
+    seen = {()}
     while queue:
         cost, _, removed = heapq.heappop(queue)
         if best is not None and cost > best:
@@ -45,8 +46,20 @@ def optimize(data, max_solutions=3):
             continue
         if best is not None:
             continue
-        for i in range(removed[-1] + 1 if removed else 0, len(actions)):
-            heapq.heappush(queue, (cost + costs[i], next(serial), removed + (i,)))
+        # Every repair must break the witnessed cycle or invalidation conflict.
+        if result["kind"] == "travel_cycle":
+            edges = set(zip(result["cycle"], result["cycle"][1:]))
+            choices = [i for i, a in enumerate(actions) if i not in excluded
+                       and (a["from"], a["to"]) in edges]
+        else:
+            # Conservative fallback preserves completeness for other conflicts.
+            choices = [i for i in range(len(actions)) if i not in excluded]
+        for i in choices:
+            child = tuple(sorted((*removed, i)))
+            if child not in seen:
+                seen.add(child)
+                heapq.heappush(queue, (sum(costs[j] for j in child),
+                                       next(serial), child))
     return {"feasible": bool(solutions), "minimum_cost": best,
             "solutions": solutions, "states_examined": examined}
 
