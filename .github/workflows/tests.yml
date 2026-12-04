@@ -9,3 +9,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -v
+      - name: Run benchmarks
+        run: python benchmark.py | tee benchmark-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmark-results.json
