@@ -6,7 +6,7 @@ from fractions import Fraction
 from timeline import analyze
 
 
-def optimize(data, max_solutions=3):
+def optimize(data, max_solutions=3, *, decompose=True):
     """Return up to max_solutions equally optimal repairs.
 
     Historical events and dependencies are immutable. Action removal costs
@@ -24,6 +24,59 @@ def optimize(data, max_solutions=3):
     base = analyze(dict(data, actions=[]))
     if not base["consistent"]:
         return {"feasible": False, "reason": base, "solutions": []}
+    # Weak components of all causal edges AND action references are independent.
+    # Union every event touched by an action, including invalidation references.
+    if decompose:
+        parent = {e["id"]: e["id"] for e in data["events"]}
+        size = dict.fromkeys(parent, 1)
+
+        def root(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        def union(a, b):
+            a, b = root(a), root(b)
+            if a == b:
+                return
+            if size[a] < size[b]:
+                a, b = b, a
+            parent[b] = a
+            size[a] += size[b]
+
+        for u, v in data["dependencies"]:
+            union(u, v)
+        for a in actions:
+            for v in [a["to"], *a.get("requires", []), *a.get("invalidates", [])]:
+                union(a["from"], v)
+        groups = {}
+        for a in actions:
+            groups.setdefault(root(a["from"]), {"events": [], "dependencies": [], "actions": []})["actions"].append(a)
+        if len(groups) > 1:
+            for e in data["events"]:
+                group = groups.get(root(e["id"]))
+                if group is not None:
+                    group["events"].append(e)
+            for u, v in data["dependencies"]:
+                group = groups.get(root(u))
+                if group is not None:
+                    group["dependencies"].append([u, v])
+            parts = [optimize(g, max_solutions, decompose=False) for g in groups.values()]
+            by_id = {a["id"]: c for a, c in zip(actions, costs)}
+            # Combine only the requested number of optimal alternatives.
+            combined = [set()]
+            for part in parts:
+                combined = list(itertools.islice(
+                    (old | set(sol["removed"]) for old in combined for sol in part["solutions"]),
+                    max_solutions))
+            best = sum((by_id[a] for a in combined[0]), Fraction(0))
+            return {"feasible": True,
+                    "minimum_cost": int(best) if best.denominator == 1 else float(best),
+                    "solutions": [{"removed": [a["id"] for a in actions if a["id"] in removed],
+                                   "kept": [a["id"] for a in actions if a["id"] not in removed]}
+                                  for removed in combined],
+                    "states_examined": sum(p["states_examined"] for p in parts)}
     serial = itertools.count()
     queue = [(0, next(serial), ())]
     best = None
