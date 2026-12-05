@@ -81,7 +81,7 @@ def optimize(data, max_solutions=3, *, decompose=True):
     queue = [(0, 0, next(serial), (), None)]
     best = None
     solutions = []
-    examined = 0
+    examined = 1
     seen = {()}
     def conflict_choices(result, excluded):
         if result["kind"] == "travel_cycle":
@@ -106,15 +106,12 @@ def optimize(data, max_solutions=3, *, decompose=True):
         kept = [a for i, a in enumerate(actions) if i not in excluded]
         candidate = dict(data, actions=kept)
         result = cached if cached is not None else analyze(candidate, first_action=False)
-        examined += 1
         if result["consistent"]:
             best = cost
             solutions.append({"removed": [actions[i]["id"] for i in removed],
                               "kept": [a["id"] for a in kept]})
             if len(solutions) >= max_solutions:
                 break
-            continue
-        if best is not None:
             continue
         choices = conflict_choices(result, excluded)
         for i in choices:
@@ -126,10 +123,13 @@ def optimize(data, max_solutions=3, *, decompose=True):
                 child_data = dict(data, actions=[a for j, a in enumerate(actions)
                                                  if j not in child_excluded])
                 diagnosis = analyze(child_data, first_action=False)
+                examined += 1
                 # A witnessed conflict must lose at least its cheapest member.
                 # This lower bound never overestimates remaining repair cost.
                 remaining = (0 if diagnosis["consistent"] else
                              min(costs[j] for j in conflict_choices(diagnosis, child_excluded)))
+                if best is not None and child_cost + remaining > best:
+                    continue
                 heapq.heappush(queue, (child_cost + remaining, -child_cost,
                                        next(serial), child, diagnosis))
     minimum = None if best is None else (int(best) if best.denominator == 1 else float(best))
