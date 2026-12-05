@@ -51,6 +51,10 @@ def optimize(data, max_solutions=3):
             edges = set(zip(result["cycle"], result["cycle"][1:]))
             choices = [i for i, a in enumerate(actions) if i not in excluded
                        and (a["from"], a["to"]) in edges]
+        elif result["kind"] == "invalidated_prerequisite":
+            responsible = set(result["causing_actions"]) | {result["action"]}
+            choices = [i for i, a in enumerate(actions)
+                       if i not in excluded and a["id"] in responsible]
         else:
             # Conservative fallback preserves completeness for other conflicts.
             choices = [i for i in range(len(actions)) if i not in excluded]
