@@ -29,7 +29,7 @@ def find_cycle(graph):
     return None
 
 
-def analyze(data):
+def analyze(data, *, first_action=True):
     """Check historical chronology and find the first action that closes a cycle."""
     timestamps = {}
     for event in data["events"]:
@@ -109,6 +109,13 @@ def analyze(data):
                     "action": action["id"], "events": conflict,
                     "causing_actions": causes,
                     "invalidated": sorted(invalidated)}
+
+    # Optimization only needs one witness in the full retained graph.
+    if not first_action:
+        for action in actions:
+            graph[action["from"]].append(action["to"])
+        cycle = find_cycle(graph)
+        return {"consistent": False, "kind": "travel_cycle", "cycle": cycle} if cycle else {"consistent": True}
 
     for action in actions:
         source, destination = action["from"], action["to"]
