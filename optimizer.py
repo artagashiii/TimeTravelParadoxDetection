@@ -2,6 +2,7 @@
 import heapq
 import itertools
 import math
+from fractions import Fraction
 from timeline import analyze
 
 
@@ -13,12 +14,13 @@ def optimize(data, max_solutions=3):
     """
     if max_solutions < 1:
         raise ValueError("max_solutions must be positive")
-    analyze(data)  # validate input before considering removals
+    analyze(data, first_action=False)  # validate input before considering removals
     actions = data["actions"]
     costs = [a.get("cost", 1) for a in actions]
     if any(not isinstance(c, (int, float)) or isinstance(c, bool)
            or not math.isfinite(c) or c <= 0 for c in costs):
         raise ValueError("Removal costs must be finite and positive")
+    costs = [Fraction(str(c)) for c in costs]
     base = analyze(dict(data, actions=[]))
     if not base["consistent"]:
         return {"feasible": False, "reason": base, "solutions": []}
@@ -35,7 +37,7 @@ def optimize(data, max_solutions=3):
         excluded = set(removed)
         kept = [a for i, a in enumerate(actions) if i not in excluded]
         candidate = dict(data, actions=kept)
-        result = analyze(candidate)
+        result = analyze(candidate, first_action=False)
         examined += 1
         if result["consistent"]:
             best = cost
@@ -64,7 +66,8 @@ def optimize(data, max_solutions=3):
                 seen.add(child)
                 heapq.heappush(queue, (sum(costs[j] for j in child),
                                        next(serial), child))
-    return {"feasible": bool(solutions), "minimum_cost": best,
+    minimum = None if best is None else (int(best) if best.denominator == 1 else float(best))
+    return {"feasible": bool(solutions), "minimum_cost": minimum,
             "solutions": solutions, "states_examined": examined}
 
 
