@@ -10,15 +10,17 @@ Historical chronology is checked in O(E). Invalidation propagates along historic
 
 The validator checks the historical graph and repeats DFS after each action insertion. Its worst-case time is O((K+1)(V+E+K)+R+V log V), and auxiliary space is O(V+E+K+R).
 
+The optimizer uses full-graph witness mode, which performs at most two DFS traversals rather than one per inserted action. Its validation time is O(V+E+K+R+V log V), including sorted diagnostics.
+
 ## Exact weighted repair
 
 A search state is a subset of removed actions. Its cost is the sum of their positive removal costs. A priority queue processes states in nondecreasing cost order. A visited set prevents duplicate subsets.
 
 If a retained graph contains a cycle, every valid repair must remove at least one optional edge belonging to that cycle. Branching on all retained actions whose endpoints match a witnessed cycle therefore preserves at least one path to every optimal repair. For invalidation conflicts, reverse traversal identifies historical ancestors of failed prerequisites. Any repair must remove the affected action or at least one action invalidating those ancestors. Branching on this set is complete; unrelated removals cannot resolve the witnessed conflict. Reverse traversal and provenance collection add O(V+E+R+K) time and space, within the existing bounds.
 
-For any optimal repair, every proper subset has strictly smaller cost. Until that repair is reached, an inconsistent subset has a child contained in the repair; a consistent proper subset would contradict optimality. Thus the first consistent state popped has globally minimum cost. Continuing through states of equal cost enumerates optimal alternatives up to the requested limit. This argument assumes exact cost arithmetic; floating-point rounding can affect ties.
+For any optimal repair, every proper subset has strictly smaller cost. Until that repair is reached, an inconsistent subset has a child contained in the repair; a consistent proper subset would contradict optimality. Thus the first consistent state popped has globally minimum cost. Continuing through states of equal cost enumerates optimal alternatives up to the requested limit. Costs are compared internally as exact fractions constructed from their decimal string representations. Nonintegral output costs are converted to floats for JSON serialization.
 
-There are at most 2^K distinct states. Each expansion validates one candidate and may generate K children. Constructing, sorting, hashing and costing each child tuple costs O(K log(K+1)); heap operations add O(K) comparisons of constant-size priority keys. A conservative time bound is O(2^K * ((K+1)(V+E+K)+R+V log V+K^2 log(K+1))). Space is O(K*2^K+V+E+K+R). Pruning improves many instances but does not guarantee polynomial time.
+There are at most 2^K distinct states. Each expansion validates one candidate and may generate K children. Constructing, sorting, hashing and costing each child tuple costs O(K log(K+1)); heap operations add O(K) comparisons of constant-size priority keys. A conservative time bound is O(2^K * (V+E+K+R+V log V+K^2 log(K+1))). Space is O(K*2^K+V+E+K+R). These bounds count arithmetic operations; exact rational arithmetic additionally depends on the bit lengths of costs. Pruning improves many instances but does not guarantee polynomial time.
 
 The cycle-only special case includes minimum weighted feedback arc set when all graph edges are optional actions, so the general repair problem is NP-hard.
 
