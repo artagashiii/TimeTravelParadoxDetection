@@ -78,19 +78,34 @@ def optimize(data, max_solutions=3, *, decompose=True):
                                   for removed in combined],
                     "states_examined": sum(p["states_examined"] for p in parts)}
     serial = itertools.count()
-    queue = [(0, next(serial), ())]
+    queue = [(0, 0, next(serial), (), None)]
     best = None
     solutions = []
     examined = 0
     seen = {()}
+    def conflict_choices(result, excluded):
+        if result["kind"] == "travel_cycle":
+            edges = set(zip(result["cycle"], result["cycle"][1:]))
+            return [i for i, a in enumerate(actions) if i not in excluded
+                    and (a["from"], a["to"]) in edges]
+        if result["kind"] == "invalidated_prerequisite":
+            # One invalidating action and its victim already form a conflict:
+            # at least one of this pair must be removed in every repair.
+            by_id = {a["id"]: i for i, a in enumerate(actions)}
+            victim = by_id[result["action"]]
+            cause = by_id[result["causing_actions"][0]]
+            return sorted({victim, cause})
+        return [i for i in range(len(actions)) if i not in excluded]
+
     while queue:
-        cost, _, removed = heapq.heappop(queue)
-        if best is not None and cost > best:
+        bound, negative_cost, _, removed, cached = heapq.heappop(queue)
+        cost = -negative_cost
+        if best is not None and bound > best:
             break
         excluded = set(removed)
         kept = [a for i, a in enumerate(actions) if i not in excluded]
         candidate = dict(data, actions=kept)
-        result = analyze(candidate, first_action=False)
+        result = cached if cached is not None else analyze(candidate, first_action=False)
         examined += 1
         if result["consistent"]:
             best = cost
@@ -101,24 +116,22 @@ def optimize(data, max_solutions=3, *, decompose=True):
             continue
         if best is not None:
             continue
-        # Every repair must break the witnessed cycle or invalidation conflict.
-        if result["kind"] == "travel_cycle":
-            edges = set(zip(result["cycle"], result["cycle"][1:]))
-            choices = [i for i, a in enumerate(actions) if i not in excluded
-                       and (a["from"], a["to"]) in edges]
-        elif result["kind"] == "invalidated_prerequisite":
-            responsible = set(result["causing_actions"]) | {result["action"]}
-            choices = [i for i, a in enumerate(actions)
-                       if i not in excluded and a["id"] in responsible]
-        else:
-            # Conservative fallback preserves completeness for other conflicts.
-            choices = [i for i in range(len(actions)) if i not in excluded]
+        choices = conflict_choices(result, excluded)
         for i in choices:
             child = tuple(sorted((*removed, i)))
             if child not in seen:
                 seen.add(child)
-                heapq.heappush(queue, (sum(costs[j] for j in child),
-                                       next(serial), child))
+                child_cost = cost + costs[i]
+                child_excluded = excluded | {i}
+                child_data = dict(data, actions=[a for j, a in enumerate(actions)
+                                                 if j not in child_excluded])
+                diagnosis = analyze(child_data, first_action=False)
+                # A witnessed conflict must lose at least its cheapest member.
+                # This lower bound never overestimates remaining repair cost.
+                remaining = (0 if diagnosis["consistent"] else
+                             min(costs[j] for j in conflict_choices(diagnosis, child_excluded)))
+                heapq.heappush(queue, (child_cost + remaining, -child_cost,
+                                       next(serial), child, diagnosis))
     minimum = None if best is None else (int(best) if best.denominator == 1 else float(best))
     return {"feasible": bool(solutions), "minimum_cost": minimum,
             "solutions": solutions, "states_examined": examined}
