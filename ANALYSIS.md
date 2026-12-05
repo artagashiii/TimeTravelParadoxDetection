@@ -14,7 +14,7 @@ The validator checks the historical graph and repeats DFS after each action inse
 
 A search state is a subset of removed actions. Its cost is the sum of their positive removal costs. A priority queue processes states in nondecreasing cost order. A visited set prevents duplicate subsets.
 
-If a retained graph contains a cycle, every valid repair must remove at least one optional edge belonging to that cycle. Branching on all retained actions whose endpoints match a witnessed cycle therefore preserves at least one path to every optimal repair. For invalidation conflicts, branching on every retained action is conservative and complete.
+If a retained graph contains a cycle, every valid repair must remove at least one optional edge belonging to that cycle. Branching on all retained actions whose endpoints match a witnessed cycle therefore preserves at least one path to every optimal repair. For invalidation conflicts, reverse traversal identifies historical ancestors of failed prerequisites. Any repair must remove the affected action or at least one action invalidating those ancestors. Branching on this set is complete; unrelated removals cannot resolve the witnessed conflict. Reverse traversal and provenance collection add O(V+E+R+K) time and space, within the existing bounds.
 
 For any optimal repair, every proper subset has strictly smaller cost. Until that repair is reached, an inconsistent subset has a child contained in the repair; a consistent proper subset would contradict optimality. Thus the first consistent state popped has globally minimum cost. Continuing through states of equal cost enumerates optimal alternatives up to the requested limit. This argument assumes exact cost arithmetic; floating-point rounding can affect ties.
 
