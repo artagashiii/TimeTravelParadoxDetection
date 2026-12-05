@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 
@@ -35,7 +36,10 @@ def analyze(data):
         event_id = event["id"]
         if not isinstance(event_id, str) or event_id in timestamps:
             raise ValueError("Event IDs must be unique strings")
-        timestamps[event_id] = event["timestamp"]
+        timestamp = event["timestamp"]
+        if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)) or (isinstance(timestamp, float) and not math.isfinite(timestamp)):
+            raise ValueError("Timestamps must be finite numbers")
+        timestamps[event_id] = timestamp
 
     graph = {event: [] for event in timestamps}
     for source, destination in data["dependencies"]:
@@ -52,6 +56,12 @@ def analyze(data):
         action_ids.add(action_id)
         if action["from"] not in graph or action["to"] not in graph:
             raise ValueError(f"Unknown event in action {action_id!r}")
+
+    for action in actions:
+        for field in ("requires", "invalidates"):
+            refs = action.get(field, [])
+            if not isinstance(refs, list) or any(not isinstance(e, str) or e not in graph for e in refs):
+                raise ValueError(f"Invalid {field} in action {action['id']!r}")
 
     cycle = find_cycle(graph)
     if cycle:
