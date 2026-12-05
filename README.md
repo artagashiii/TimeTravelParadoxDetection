@@ -41,3 +41,9 @@ dot -Tsvg after.dot -o after.svg
 Graphviz is optional and only needed to render DOT files. Red edges highlight a cycle, blue dashed edges represent retained travel actions, and gray dotted edges represent removed actions. The repaired diagram retains removed edges as annotations, not active dependencies. Non-cycle invalidations are reported by the validator but not highlighted in these diagrams.
 
 Benchmark measurements are uploaded as the benchmark-results artifact in GitHub Actions.
+
+## Interactive desktop application
+
+Run `python app.py` on a desktop with Tkinter (included in standard Windows Python installations). Edit or load a timeline JSON, then click Detect paradox or Optimize timeline. Save custom scenarios as JSON. The application uses the same engine as the CLI. Desktop exact repair is capped at 18 actions to limit UI blocking; the CLI has no such cap and may require exponential resources.
+
+The optimizer uses full-graph cycle witnesses and causal provenance to prune both cycle and invalidation conflicts. Removal cost comparisons use exact rational arithmetic on the parsed decimal values. See [RESULTS.md](RESULTS.md) for recorded experimental results and [DEFENSE.md](DEFENSE.md) for the live demonstration and oral defense guide.
