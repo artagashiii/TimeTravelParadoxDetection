@@ -79,9 +79,6 @@ def analyze(data):
     # An action may invalidate events, including its own prerequisites.
     invalidated = set()
     for action in actions:
-        for event in action.get("invalidates", []) + action.get("requires", []):
-            if event not in graph:
-                raise ValueError(f"Unknown event in action {action['id']!r}: {event}")
         invalidated.update(action.get("invalidates", []))
     # Propagate invalidation through historical causal dependencies.
     pending = list(invalidated)
@@ -94,8 +91,23 @@ def analyze(data):
         required = {action["from"], action["to"], *action.get("requires", [])}
         conflict = sorted(required & invalidated)
         if conflict:
+            # Trace backwards from the failed prerequisites to their causes.
+            reverse = {event: [] for event in graph}
+            for source, children in graph.items():
+                for child in children:
+                    reverse[child].append(source)
+            ancestors = set(conflict)
+            work = list(conflict)
+            while work:
+                for parent in reverse[work.pop()]:
+                    if parent not in ancestors:
+                        ancestors.add(parent)
+                        work.append(parent)
+            causes = [a["id"] for a in actions
+                      if ancestors.intersection(a.get("invalidates", []))]
             return {"consistent": False, "kind": "invalidated_prerequisite",
                     "action": action["id"], "events": conflict,
+                    "causing_actions": causes,
                     "invalidated": sorted(invalidated)}
 
     for action in actions:
