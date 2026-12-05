@@ -29,3 +29,36 @@ class IntegrationTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 analyze({"events":[{"id":"A","timestamp":value}],
                          "dependencies":[],"actions":[]})
+
+    def test_randomized_oracle(self):
+        import random
+        from itertools import combinations
+        rng = random.Random(42)
+        for case in range(100):
+            names = list("ABCDE")
+            data = {"events": [{"id": x, "timestamp": i} for i,x in enumerate(names)],
+                    "dependencies": [[x,y] for i,x in enumerate(names)
+                                     for y in names[i+1:] if rng.random()<0.25],
+                    "actions": []}
+            for i in range(6):
+                data["actions"].append({"id": str(i), "from": rng.choice(names),
+                    "to": rng.choice(names), "cost": rng.randint(1,5),
+                    "invalidates": [rng.choice(names)] if rng.random()<0.2 else []})
+            valid = []
+            for k in range(7):
+                for removed in combinations(range(6),k):
+                    kept = [a for i,a in enumerate(data["actions"]) if i not in removed]
+                    if analyze(dict(data,actions=kept))["consistent"]:
+                        valid.append(sum(data["actions"][i]["cost"] for i in removed))
+            result = optimize(data)
+            self.assertEqual(result["minimum_cost"], min(valid), case)
+
+    def test_exact_decimal_tie(self):
+        data = {"events": [{"id": x, "timestamp": i} for i,x in enumerate("ABCD")],
+                "dependencies": [["B","C"],["B","D"]],
+                "actions": [{"id":"shared","from":"A","to":"B","cost":0.3},
+                            {"id":"left","from":"C","to":"A","cost":0.1},
+                            {"id":"right","from":"D","to":"A","cost":0.2}]}
+        result = optimize(data)
+        self.assertEqual(result["minimum_cost"], 0.3)
+        self.assertEqual(len(result["solutions"]), 2)
