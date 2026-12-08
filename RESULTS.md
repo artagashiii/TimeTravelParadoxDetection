@@ -42,3 +42,16 @@ Source: [CI run 47546111561](https://github.com/artagashiii/TimeTravelParadoxDet
 | 16 | 17 | 0.7393 | 258 | 11.8793 |
 
 The branching family has independent two-edge cycles with both edges optional. Each cycle has two equally optimal repairs, so the number of optimal solutions grows exponentially. The optimizer returns at most three by default. The full-graph witness mode eliminates repeated DFS per retained candidate, but rational arithmetic introduces overhead. The two CI runs are not a controlled speed comparison; no measured speedup is claimed.
+
+## Same-input algorithm comparison
+
+Measured on Linux x86-64 with CPython 3.12.16. Each elapsed time is the median of five untraced runs. Peak memory is traced Python allocations in a separate run, excluding input construction. The pruning percentage is the fraction of the exhaustive configuration count avoided by A*, including savings from independent components. The test workload returns up to three optimal solutions.
+
+| Workload | Actions | Events | Paradox witnesses | Solver | Cost | States examined | Median ms | Peak KiB | Pruning |
+|---|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| Forced removal | 12 | 14 | 12 | A* | 12 | 13 | 0.4298 | 15.7 | 99.68% |
+| Forced removal | 12 | 14 | 12 | Exhaustive | 12 | 4,096 | 82.5914 | 12.0 | 0% |
+| Independent cycles | 12 | 12 | 6 | A* | 6 | 18 | 0.2690 | 18.8 | 99.56% |
+| Independent cycles | 12 | 12 | 6 | Exhaustive | 6 | 4,096 | 76.4913 | 13.8 | 0% |
+
+Both solvers returned the same minimum costs across all paired cases. On the 12-action inputs above, A* evaluated fewer configurations and used more peak Python memory. The 50,000-event validation run took 73.0423 ms and used 16.4 MiB of peak traced Python memory. Run `python benchmark.py` for all rows, including runs with 16 actions.

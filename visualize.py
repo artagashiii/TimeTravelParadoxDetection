@@ -42,7 +42,10 @@ def main():
         repair = optimize(data)
         if not repair["feasible"]:
             parser.error("No feasible repair")
-        removed = repair["solutions"][0]["removed"]
+        solution = repair["solutions"][0]
+        removed = solution["removed"]
+        effective = {action["id"]: action for action in solution["timeline"]["actions"]}
+        data = dict(data, actions=[effective.get(action["id"], action) for action in data["actions"]])
         witness = []
     args.output.write_text(diagram(data, removed, witness), encoding="utf-8")
 

@@ -1,0 +1,22 @@
+{
+  "events": [
+    {"id": "A", "timestamp": 1900},
+    {"id": "B", "timestamp": 1920},
+    {"id": "C", "timestamp": 1950},
+    {"id": "D", "timestamp": 2000},
+    {"id": "E", "timestamp": 2020}
+  ],
+  "dependencies": [["A", "B"], ["B", "C"], ["C", "D"]],
+  "actions": [
+    {
+      "id": "trip-1",
+      "from": "D",
+      "to": "A",
+      "cost": 3,
+      "repair_options": [
+        {"kind": "change", "to": "E", "cost": 1},
+        {"kind": "delay", "from": "E", "cost": 1}
+      ]
+    }
+  ]
+}

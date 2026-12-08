@@ -1,5 +1,10 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
-from timeline import analyze
+from timeline import analyze, diagnose
 from optimizer import optimize
 from visualize import diagram
 
@@ -29,6 +34,43 @@ class IntegrationTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 analyze({"events":[{"id":"A","timestamp":value}],
                          "dependencies":[],"actions":[]})
+
+    def test_alternative_timelines_and_export(self):
+        root = Path(__file__).parent
+        example = root / "examples" / "repair_options.json"
+        data = json.loads(example.read_text(encoding="utf-8"))
+        result = optimize(data)
+        self.assertEqual(result["minimum_cost"], 1)
+        self.assertEqual({solution["changes"][0]["kind"] for solution in result["solutions"]},
+                         {"change", "delay"})
+        for solution in result["solutions"]:
+            self.assertTrue(analyze(solution["timeline"])["consistent"])
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "repaired.json"
+            subprocess.run([sys.executable, str(root / "optimizer.py"), str(example),
+                            "--output", str(output)], capture_output=True, check=True)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")),
+                             result["solutions"][0]["timeline"])
+
+    def test_delay_must_depart_later(self):
+        root = Path(__file__).parent
+        data = json.loads((root / "examples" / "repair_options.json").read_text(encoding="utf-8"))
+        data["actions"][0]["repair_options"][1]["from"] = "C"
+        with self.assertRaisesRegex(ValueError, "later departure"):
+            optimize(data)
+
+    def test_diagnostics_and_baseline(self):
+        from benchmark import branching_case
+        data = branching_case(3)
+        report = diagnose(data)
+        self.assertEqual(report["events_analyzed"], 6)
+        self.assertEqual(report["paradoxes_detected"], 3)
+        self.assertTrue(all(item["kind"] == "travel_cycle" for item in report["paradoxes"]))
+        optimized = optimize(data)
+        baseline = optimize(data, exhaustive=True)
+        self.assertEqual(baseline["states_examined"], 64)
+        self.assertEqual(optimized["minimum_cost"], baseline["minimum_cost"])
+        self.assertLess(optimized["states_examined"], baseline["states_examined"])
 
     def test_randomized_oracle(self):
         import random

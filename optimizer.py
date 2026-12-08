@@ -6,24 +6,105 @@ from fractions import Fraction
 from timeline import analyze
 
 
-def optimize(data, max_solutions=3, *, decompose=True):
-    """Return up to max_solutions equally optimal repairs.
+def removal_cost(value):
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or (isinstance(value, float) and not math.isfinite(value)) or value <= 0):
+        raise ValueError("Repair costs must be finite and positive")
+    return Fraction(str(value))
 
-    Historical events and dependencies are immutable. Action removal costs
-    default to one. Costs must be finite and strictly positive.
-    """
+
+def configuration_search(data, choices, max_solutions):
+    """Use exhaustive search as a baseline and for configured action replacements."""
+    best = None
+    solutions = []
+    examined = 0
+    for configuration in itertools.product(*choices):
+        kept = [action for _, action, _ in configuration if action is not None]
+        examined += 1
+        if not analyze(dict(data, actions=kept), first_action=False)["consistent"]:
+            continue
+        cost = sum(price for price, _, _ in configuration)
+        if best is None or cost < best:
+            best, solutions = cost, []
+        if cost == best and len(solutions) < max_solutions:
+            solutions.append({
+                "removed": [edit["action"] for _, action, edit in configuration if action is None],
+                "kept": [action["id"] for action in kept],
+                "changes": [edit for _, action, edit in configuration if action is not None and edit],
+                "timeline": dict(data, actions=kept),
+            })
+    return {"feasible": True, "minimum_cost": best, "solutions": solutions,
+            "states_examined": examined}
+
+
+def optimize(data, max_solutions=3, *, decompose=True, exhaustive=False):
+    """Return up to max_solutions equally optimal repaired timelines."""
     if max_solutions < 1:
         raise ValueError("max_solutions must be positive")
-    analyze(data, first_action=False)  # validate input before considering removals
-    actions = data["actions"]
-    costs = [a.get("cost", 1) for a in actions]
-    if any(not isinstance(c, (int, float)) or isinstance(c, bool)
-           or not math.isfinite(c) or c <= 0 for c in costs):
-        raise ValueError("Removal costs must be finite and positive")
-    costs = [Fraction(str(c)) for c in costs]
+    analyze(data, first_action=False)
+    events = {event["id"]: event["timestamp"] for event in data["events"]}
+    costs, choices, effective_actions = [], [], []
+    has_replacements = False
+    for action in data["actions"]:
+        action_id = action["id"]
+        cost = removal_cost(action.get("cost", 1))
+        costs.append(cost)
+        options = action.get("repair_options", [])
+        if not isinstance(options, list):
+            raise ValueError(f"repair_options for {action_id!r} must be an array")
+        original = dict(action)
+        original.pop("repair_options", None)
+        effective_actions.append(original)
+        variants = [(0, original, None), (cost, None, {"action": action_id})]
+        for option in options:
+            if not isinstance(option, dict) or option.get("kind") not in ("change", "delay"):
+                raise ValueError(f"Repair options for {action_id!r} require kind 'change' or 'delay'")
+            fields = option.keys() - {"kind", "cost"}
+            if fields - {"from", "to", "requires", "invalidates"}:
+                raise ValueError(f"Unknown repair option field for {action_id!r}")
+            replacement = dict(original, **{field: option[field] for field in fields})
+            if replacement == original:
+                raise ValueError(f"Repair option for {action_id!r} must change the action")
+            analyze({"events": data["events"], "dependencies": [], "actions": [replacement]},
+                    first_action=False)
+            if option["kind"] == "delay" and events[replacement["from"]] <= events[original["from"]]:
+                raise ValueError(f"A delay for {action_id!r} requires a later departure event")
+            price = removal_cost(option["cost"])
+            variant = (price, replacement, {"action": action_id, "kind": option["kind"],
+                                             "cost": option["cost"]})
+            for index, (other_price, other, _) in enumerate(variants):
+                if replacement == other:
+                    if price < other_price:
+                        variants[index] = variant
+                    break
+            else:
+                variants.append(variant)
+        choices.append(variants)
+        has_replacements |= len(variants) > 2
+
     base = analyze(dict(data, actions=[]))
     if not base["consistent"]:
-        return {"feasible": False, "reason": base, "solutions": []}
+        return {"feasible": False, "reason": base, "solutions": [], "states_examined": 0}
+
+    if exhaustive or has_replacements:
+        result = configuration_search(data, choices, max_solutions)
+    else:
+        result = search_removals(data, costs, max_solutions, decompose)
+        for solution in result["solutions"]:
+            kept_ids = set(solution["kept"])
+            solution["changes"] = []
+            solution["timeline"] = dict(data, actions=[
+                action for action in effective_actions if action["id"] in kept_ids
+            ])
+
+    minimum = result["minimum_cost"]
+    result["minimum_cost"] = int(minimum) if minimum.denominator == 1 else float(minimum)
+    result["configuration_count"] = math.prod(len(variants) for variants in choices)
+    return result
+
+
+def search_removals(data, costs, max_solutions, decompose):
+    actions = data["actions"]
     # Weak components of all causal edges AND action references are independent.
     # Union every event touched by an action, including invalidation references.
     if decompose:
@@ -62,8 +143,10 @@ def optimize(data, max_solutions=3, *, decompose=True):
                 group = groups.get(root(u))
                 if group is not None:
                     group["dependencies"].append([u, v])
-            parts = [optimize(g, max_solutions, decompose=False) for g in groups.values()]
             by_id = {a["id"]: c for a, c in zip(actions, costs)}
+            parts = [search_removals(group, [by_id[a["id"]] for a in group["actions"]],
+                                     max_solutions, decompose=False)
+                     for group in groups.values()]
             # Combine only the requested number of optimal alternatives.
             combined = [set()]
             for part in parts:
@@ -72,7 +155,7 @@ def optimize(data, max_solutions=3, *, decompose=True):
                     max_solutions))
             best = sum((by_id[a] for a in combined[0]), Fraction(0))
             return {"feasible": True,
-                    "minimum_cost": int(best) if best.denominator == 1 else float(best),
+                    "minimum_cost": best,
                     "solutions": [{"removed": [a["id"] for a in actions if a["id"] in removed],
                                    "kept": [a["id"] for a in actions if a["id"] not in removed]}
                                   for removed in combined],
@@ -132,8 +215,7 @@ def optimize(data, max_solutions=3, *, decompose=True):
                     continue
                 heapq.heappush(queue, (child_cost + remaining, -child_cost,
                                        next(serial), child, diagnosis))
-    minimum = None if best is None else (int(best) if best.denominator == 1 else float(best))
-    return {"feasible": bool(solutions), "minimum_cost": minimum,
+    return {"feasible": bool(solutions), "minimum_cost": best,
             "solutions": solutions, "states_examined": examined}
 
 
@@ -144,6 +226,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("--max-solutions", type=int, default=3)
+    parser.add_argument("--output", type=Path, help="Write the first optimal timeline as JSON")
     args = parser.parse_args()
-    print(json.dumps(optimize(json.loads(args.input.read_text(encoding="utf-8")),
-                              args.max_solutions), indent=2))
+    try:
+        data = json.loads(args.input.read_text(encoding="utf-8"))
+        result = optimize(data, args.max_solutions)
+        if args.output and result["feasible"]:
+            if args.output.resolve() == args.input.resolve():
+                raise ValueError("Choose a different path for the repaired timeline")
+            args.output.write_text(json.dumps(result["solutions"][0]["timeline"], indent=2) + "\n",
+                                   encoding="utf-8")
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
+        parser.error(str(error))
+    print(json.dumps(result, indent=2))

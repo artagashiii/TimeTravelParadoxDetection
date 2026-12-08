@@ -133,13 +133,30 @@ def analyze(data, *, first_action=True):
     return {"consistent": True}
 
 
+def diagnose(data):
+    """Report successive witnesses by temporarily skipping each reported action."""
+    active = data["actions"]
+    witnesses = []
+    while True:
+        result = analyze(dict(data, actions=active))
+        if result["consistent"]:
+            break
+        witnesses.append(result)
+        if "action" not in result:
+            break
+        active = [action for action in active if action["id"] != result["action"]]
+    return {"consistent": not witnesses, "events_analyzed": len(data["events"]),
+            "paradoxes_detected": len(witnesses), "paradoxes": witnesses}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="Path to a timeline JSON file")
+    parser.add_argument("--all", action="store_true", help="Report successive paradox witnesses")
     args = parser.parse_args()
     try:
         data = json.loads(args.input.read_text(encoding="utf-8"))
-        result = analyze(data)
+        result = diagnose(data) if args.all else analyze(data)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))
